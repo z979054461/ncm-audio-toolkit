@@ -13,6 +13,7 @@ except ImportError:
     _DND = False
 
 from . import theme as T
+from . import __version__
 from .tabs.ncm_tab import NcmTab
 from .tabs.convert_tab import ConvertTab
 from .tabs.extract_tab import ExtractTab
@@ -204,6 +205,9 @@ class App:
         status_bar = tk.Frame(shell, bg=T.SIDEBAR_BG, height=28)
         status_bar.pack(side=tk.BOTTOM, fill=tk.X)
         status_bar.pack_propagate(False)
+        # 版本号（左侧）
+        tk.Label(status_bar, text=f"v{__version__}", bg=T.SIDEBAR_BG, fg=T.GRAY,
+                 font=(T.FONT, 9)).pack(side=tk.LEFT, padx=(10, 0))
         # side=RIGHT 时先 pack 的靠最右，按 右→左 顺序摆放
         self.ffm_dot, self.ffm_lbl = self._make_status_item(status_bar, "ffmpeg")
         tk.Label(status_bar, text="|", bg=T.SIDEBAR_BG, fg=T.GRAY,
