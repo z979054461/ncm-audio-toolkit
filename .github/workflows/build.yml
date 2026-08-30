@@ -61,12 +61,12 @@ jobs:
       - name: Build release
         shell: pwsh
         run: |
-          # Install Inno Setup
-          winget install JRSoftware.InnoSetup --accept-package-agreements --accept-source-agreements
+          # 运行器镜像通常自带 Inno Setup 6，缺失时才安装
           $innoPath = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
-          if (Test-Path $innoPath) {
-            & $innoPath installer.iss
+          if (-not (Test-Path $innoPath)) {
+            winget install JRSoftware.InnoSetup --accept-package-agreements --accept-source-agreements
           }
+          # make_release.py 会先构建 exe 再编译安装程序
           python make_release.py ncmdump.exe ffmpeg.exe
 
       - name: Upload installer artifact
