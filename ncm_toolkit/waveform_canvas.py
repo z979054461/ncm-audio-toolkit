@@ -15,11 +15,13 @@ class WaveformCanvas(tk.Canvas):
 
     def __init__(self, master, *, height=170,
                  on_seek=None,
-                 on_handles=None):
+                 on_handles=None,
+                 show_handles=False):
         super().__init__(master, height=height, bg=T.DROP_BG,
                          highlightthickness=0, cursor="hand2")
         self._on_seek = on_seek
         self._on_handles = on_handles
+        self._show_handles = show_handles
 
         self._wave: list[float] = []
         self._duration: float = 0.0
@@ -225,7 +227,7 @@ class WaveformCanvas(tk.Canvas):
 
         n = len(self._wave)
         col_w = max(1.0, (w - 2 * self.PAD_X) / n)
-        half_max = (plot_h - 12) / 2
+        half_max = plot_h * 0.3
         for i, val in enumerate(self._wave):
             x0 = self.PAD_X + i * col_w
             x1 = x0 + max(col_w - 1, 1.0)
@@ -245,6 +247,8 @@ class WaveformCanvas(tk.Canvas):
             self.itemconfigure(rid, fill=color)
 
     def _draw_handles(self) -> None:
+        if not self._show_handles:
+            return
         for item_id in (self._handle_start_line, self._handle_end_line,
                         self._handle_start_grip, self._handle_end_grip,
                         self._handle_start_label, self._handle_end_label):

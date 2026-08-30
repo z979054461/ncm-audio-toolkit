@@ -2,7 +2,7 @@
 ; 编译: ISCC installer.iss
 
 #define MyAppName "音频工具箱"
-#define MyAppVersion "1.1.0"
+#define MyAppVersion "1.1.1"
 #define MyAppExeName "audio-toolbox.exe"
 
 [Setup]

@@ -196,6 +196,7 @@ class BaseTab(ttk.Frame):
             self.preview_frame, height=120,
             on_seek=self._on_seek,
             on_handles=on_handles,
+            show_handles=on_handles is not None,
         )
         self.waveform.pack(fill=tk.X, pady=(0, 4))
 
