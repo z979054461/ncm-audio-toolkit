@@ -1,5 +1,6 @@
 """波形可视化控件：时间轴波形包络 + 可拖动起止手柄 + 播放位置指示。"""
 
+import math
 import tkinter as tk
 
 from ncm_toolkit import theme as T
@@ -225,26 +226,36 @@ class WaveformCanvas(tk.Canvas):
         self._center_line = self.create_line(
             self.PAD_X, mid, w - self.PAD_X, mid, fill=T.BAR_DIM, width=1)
 
-        n = len(self._wave)
-        col_w = max(1.0, (w - 2 * self.PAD_X) / n)
+        plot_w = w - 2 * self.PAD_X
+        wave = self._wave
+        if len(wave) > plot_w:
+            m = max(1, plot_w)
+            n_src = len(wave)
+            wave = []
+            for i in range(m):
+                lo = i * n_src // m
+                hi = max(lo + 1, (i + 1) * n_src // m)
+                wave.append(max(self._wave[lo:hi]))
+
+        n = len(wave)
+        col_w = max(1.0, plot_w / n)
         half_max = plot_h * 0.3
-        for i, val in enumerate(self._wave):
+
+        s_idx = math.floor((self._start / self._duration) * n) if self._duration > 0 else 0
+        e_idx = math.floor((self._end / self._duration) * n) if self._duration > 0 else n
+        s_idx = max(0, min(s_idx, n))
+        e_idx = max(s_idx, min(e_idx, n))
+
+        for i, val in enumerate(wave):
             x0 = self.PAD_X + i * col_w
             x1 = x0 + max(col_w - 1, 1.0)
             h = max(1.0, val * half_max)
-            t = (i / n) * self._duration
-            color = T.ACCENT if self._start <= t <= self._end else T.BAR_DIM
+            color = T.ACCENT if s_idx <= i < e_idx else T.BAR_DIM
             rid = self.create_rectangle(x0, mid - h, x1, mid + h, fill=color, outline="")
             self._wave_items.append(rid)
 
     def _recolor_waveform(self) -> None:
-        if not self._wave or not self._wave_items:
-            return
-        n = len(self._wave)
-        for i, rid in enumerate(self._wave_items):
-            t = (i / n) * self._duration
-            color = T.ACCENT if self._start <= t <= self._end else T.BAR_DIM
-            self.itemconfigure(rid, fill=color)
+        self._draw_waveform()
 
     def _draw_handles(self) -> None:
         if not self._show_handles:
