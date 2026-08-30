@@ -18,7 +18,8 @@ CloseApplications=yes
 RestartApplications=no
 OutputDir=release
 ; 文件名必须用 ASCII：中文名在上传 Release 资产时会被净化成 "-.-"
-OutputBaseFilename=AudioToolbox-Setup-{#MyAppVersion}
+; -win-x64 与 ArchitecturesAllowed 保持一致
+OutputBaseFilename=AudioToolbox-Setup-{#MyAppVersion}-win-x64
 Compression=lzma2/max
 SolidCompression=yes
 WizardStyle=modern
