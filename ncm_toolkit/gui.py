@@ -365,6 +365,10 @@ class App:
 
     def _on_tab_playing(self, index: int, playing: bool):
         if playing:
+            # 一个页面开始播放时，暂停其他页面，避免声音叠加
+            for i, tab in enumerate(self.tabs):
+                if i != index:
+                    tab.pause_playback()
             self.set_playing_tab(index)
         else:
             if self._playing_tab == index:

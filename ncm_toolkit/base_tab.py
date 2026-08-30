@@ -177,6 +177,9 @@ class BaseTab(ttk.Frame):
         # Ctrl+A select all
         self.tree.bind("<Control-a>", self._select_all)
 
+        # 双击播放
+        self.tree.bind("<Double-1>", self._on_double_click)
+
     def _select_all(self, _event=None):
         children = self.tree.get_children()
         if children:
@@ -246,7 +249,31 @@ class BaseTab(ttk.Frame):
         f = self._selected_file()
         if f and f != self._loaded_path:
             if self.HAS_SPECTRUM and _HAS_PLAYER:
+                player = self._ensure_player()
+                # 播放/加载中不打断：全选、切换选中都不应终止当前播放
+                if player and player.state in (PlayerState.PLAYING, PlayerState.LOADING):
+                    return
                 self._load_file(f)
+
+    def _on_double_click(self, event):
+        if not (self.HAS_SPECTRUM and _HAS_PLAYER):
+            return
+        iid = self.tree.identify_row(event.y)
+        if not iid:
+            return
+        self.tree.selection_set(iid)
+        f = self._selected_file()
+        if not f:
+            return
+        if f == self._loaded_path:
+            self._toggle_play()
+        else:
+            self._load_file(f, autoplay=True)
+
+    def pause_playback(self):
+        """其他标签页开始播放时由 App 调用，暂停本页的播放。"""
+        if self._player and self._player.state == PlayerState.PLAYING:
+            self._player.pause()
 
     def _selected_file(self) -> Path | None:
         sel = self.tree.selection()
@@ -258,7 +285,7 @@ class BaseTab(ttk.Frame):
                 return f
         return None
 
-    def _load_file(self, path: Path):
+    def _load_file(self, path: Path, autoplay: bool = False):
         player = self._ensure_player()
         if not player:
             return
@@ -267,18 +294,20 @@ class BaseTab(ttk.Frame):
         self.time_var.set("加载中...")
 
         def on_ready(duration):
-            self.after(0, lambda: self._on_loaded(player, duration))
+            self.after(0, lambda: self._on_loaded(player, duration, autoplay))
 
         def on_error(msg):
             self.after(0, lambda: self._on_load_error(msg))
 
         player.load(path, on_ready=on_ready, on_error=on_error)
 
-    def _on_loaded(self, player: AudioPlayer, duration: float):
+    def _on_loaded(self, player: AudioPlayer, duration: float, autoplay: bool = False):
         if player.spectrum is not None:
             self.spectrum.set_spectrum(player.spectrum, duration)
         end = format_time(duration)
         self.time_var.set(f"00:00.0 / {end}")
+        if autoplay:
+            player.play()
 
     def _on_load_error(self, msg: str):
         self.spectrum.clear()
