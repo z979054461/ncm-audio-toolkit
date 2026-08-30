@@ -17,7 +17,8 @@ PrivilegesRequired=admin
 CloseApplications=yes
 RestartApplications=no
 OutputDir=release
-OutputBaseFilename={#MyAppName}-安装程序-{#MyAppVersion}
+; 文件名用 ASCII，避免 CI 上传 Release 资产时中文名被净化成乱码
+OutputBaseFilename=AudioToolbox-Setup-{#MyAppVersion}
 Compression=lzma2/max
 SolidCompression=yes
 WizardStyle=modern
