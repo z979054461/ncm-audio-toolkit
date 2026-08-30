@@ -12,7 +12,8 @@ except ImportError:
     _DND_AVAILABLE = False
 
 from .convert import SUPPORTED_FORMATS, convert_file
-from .decrypt import decrypt_directory, decrypt_file, find_executable
+from .decrypt import decrypt_directory, decrypt_file
+from .paths import resolve
 
 
 class App:
@@ -125,14 +126,14 @@ class App:
             self._log("提示: tkinterdnd2 未安装，拖拽不可用，请使用按钮添加文件。")
 
     def _check_tools(self):
-        ncm = find_executable("ncmdump")
-        ffm = find_executable("ffmpeg")
+        ncm = resolve("ncmdump")
+        ffm = resolve("ffmpeg")
         if not ncm:
-            self._log("[警告] 未找到 ncmdump，请安装或点击设置指定路径。")
+            self._log("[警告] 未找到 ncmdump，请将其放到程序同目录。")
         else:
             self._log(f"ncmdump: {ncm}")
         if not ffm:
-            self._log("[警告] 未找到 ffmpeg，请安装或点击设置指定路径。")
+            self._log("[警告] 未找到 ffmpeg，请将其放到程序同目录。")
         else:
             self._log(f"ffmpeg: {ffm}")
 
@@ -205,13 +206,13 @@ class App:
         if not self.files:
             messagebox.showinfo("提示", "请先添加 NCM 文件。")
             return
-        ncm_bin = find_executable("ncmdump")
-        ffm_bin = find_executable("ffmpeg")
+        ncm_bin = resolve("ncmdump")
+        ffm_bin = resolve("ffmpeg")
         if not ncm_bin:
-            messagebox.showerror("错误", "未找到 ncmdump。\n请安装 ncmdump 并确保其在 PATH 中。")
+            messagebox.showerror("错误", "未找到 ncmdump。\n请将 ncmdump.exe 放到程序同目录。")
             return
         if not ffm_bin:
-            messagebox.showerror("错误", "未找到 ffmpeg。\n请安装 ffmpeg 并确保其在 PATH 中。")
+            messagebox.showerror("错误", "未找到 ffmpeg。\n请将 ffmpeg.exe 放到程序同目录。")
             return
         self._stop_event.clear()
         self.start_btn.configure(state=tk.DISABLED)
