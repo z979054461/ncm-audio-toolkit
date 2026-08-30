@@ -4,8 +4,6 @@ from pathlib import Path
 
 
 def main():
-    # Optional: pass paths to ncmdump/ffmpeg to bundle them inside the exe
-    # Usage: python build.py [ncmdump.exe] [ffmpeg.exe]
     args = sys.argv[1:]
     ncm_src = Path(args[0]) if len(args) >= 1 and Path(args[0]).is_file() else None
     ffm_src = Path(args[1]) if len(args) >= 2 and Path(args[1]).is_file() else None
@@ -14,9 +12,13 @@ def main():
         sys.executable, "-m", "PyInstaller",
         "--onefile",
         "--windowed",
-        "--name", "ncm-toolkit",
+        "--name", "audio-toolbox",
         "--clean",
         "--hidden-import", "tkinterdnd2",
+        "--hidden-import", "mutagen",
+        "--hidden-import", "ncm_toolkit",
+        "--hidden-import", "ncm_toolkit.tabs",
+        "--paths", ".",
     ]
 
     if ncm_src:
@@ -26,13 +28,11 @@ def main():
         cmd += ["--add-binary", f"{ffm_src};."]
         print(f"[Bundle] ffmpeg: {ffm_src}")
 
-    cmd.append("ncm_toolkit/gui.py")
+    cmd.append("run.py")
     print(f"[Build] {' '.join(cmd)}")
     subprocess.run(cmd, check=True)
 
-    print("\n[Done] dist/ncm-toolkit.exe ready.")
-    if ncm_src or ffm_src:
-        print("[Info] 已捆绑工具，用户无需额外安装任何依赖。")
+    print("\n[Done] dist/audio-toolbox.exe ready.")
 
 
 if __name__ == "__main__":
