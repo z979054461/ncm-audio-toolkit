@@ -7,6 +7,7 @@ from ..paths import resolve
 
 class ConvertTab(BaseTab):
     TAB_NAME = "格式转换"
+    ICON = "\U0001F504"
     FILE_EXTENSIONS = {".mp3", ".flac", ".wav", ".aac", ".ogg", ".m4a", ".wma", ".opus"}
     FILE_DIALOG_TITLE = "选择音频文件"
     FILE_DIALOG_TYPES = [("Audio files", "*.mp3 *.flac *.wav *.aac *.ogg *.m4a *.wma *.opus"), ("All files", "*.*")]

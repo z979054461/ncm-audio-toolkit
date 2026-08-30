@@ -7,6 +7,7 @@ from ..paths import resolve
 
 class ExtractTab(BaseTab):
     TAB_NAME = "视频提取音频"
+    ICON = "\U0001F3AC"
     FILE_EXTENSIONS = {".mp4", ".mkv", ".avi", ".mov", ".wmv", ".flv", ".webm"}
     FILE_DIALOG_TITLE = "选择视频文件"
     FILE_DIALOG_TYPES = [("Video files", "*.mp4 *.mkv *.avi *.mov *.wmv *.flv *.webm"), ("All files", "*.*")]

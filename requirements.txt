@@ -1,3 +1,4 @@
 tkinterdnd2>=0.4
 pyinstaller>=6.0
 mutagen>=1.47
+sv-ttk>=2.6

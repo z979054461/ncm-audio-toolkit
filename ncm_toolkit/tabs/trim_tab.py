@@ -7,6 +7,7 @@ from ..trim import trim_audio
 
 class TrimTab(BaseTab):
     TAB_NAME = "音频裁剪"
+    ICON = "\u2702"
     FILE_EXTENSIONS = {".mp3", ".flac", ".wav", ".aac", ".ogg", ".m4a", ".wma", ".opus"}
     FILE_DIALOG_TITLE = "选择音频文件"
     FILE_DIALOG_TYPES = [("Audio files", "*.mp3 *.flac *.wav *.aac *.ogg *.m4a *.wma *.opus"), ("All files", "*.*")]

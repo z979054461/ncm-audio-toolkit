@@ -85,7 +85,11 @@ class BaseTab(ttk.Frame):
         # Log
         log_frame = ttk.LabelFrame(self, text="日志", padding=4)
         log_frame.pack(fill=tk.BOTH, expand=True)
-        self.log_text = tk.Text(log_frame, height=6, state=tk.DISABLED, font=("Consolas", 9))
+        self.log_text = tk.Text(
+            log_frame, height=6, state=tk.DISABLED, font=("Consolas", 9),
+            bg="#2d2d2d", fg="#e6e6e6", insertbackground="#e6e6e6",
+            relief=tk.FLAT, padx=6, pady=4,
+        )
         log_sb = ttk.Scrollbar(log_frame, orient=tk.VERTICAL, command=self.log_text.yview)
         self.log_text.configure(yscrollcommand=log_sb.set)
         self.log_text.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)

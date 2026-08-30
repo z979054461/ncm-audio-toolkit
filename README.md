@@ -39,13 +39,21 @@ python make_release.py <ncmdump.exe路径> <ffmpeg.exe路径>
 ```
 
 产物：
-- `dist/audio-toolbox.exe` — 单文件程序（内置工具）
-- `release/音频工具箱-安装程序-1.0.0.exe` — 向导式安装程序
+- `dist/audio-toolbox.exe` — 主程序（~13MB，不含工具）
+- `release/音频工具箱-安装程序-1.0.0.exe` — 向导式安装程序（含全部工具）
 
-只打包 exe（不生成安装程序）：
+安装程序会把主程序和 `ncmdump.exe`、`ffmpeg.exe` 一起装到目标目录，程序自动从同目录找到工具，**用户无需任何配置**。
+
+只打包主程序 + 工具到 `dist/`（不生成安装程序）：
 
 ```bash
 python build.py <ncmdump.exe路径> <ffmpeg.exe路径>
+```
+
+绿色单文件版（把工具内置进 exe，体积大，适合免安装分发）：
+
+```bash
+python build.py <ncmdump.exe路径> <ffmpeg.exe路径> --embed
 ```
 
 ## 目录结构

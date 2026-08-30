@@ -8,6 +8,7 @@ from ..tags import read_audio_info, write_tags
 
 class InfoTab(BaseTab):
     TAB_NAME = "音频信息"
+    ICON = "\u2139"
     FILE_EXTENSIONS = {".mp3", ".flac", ".wav", ".aac", ".ogg", ".m4a", ".wma", ".opus"}
     FILE_DIALOG_TITLE = "选择音频文件"
     FILE_DIALOG_TYPES = [("Audio files", "*.mp3 *.flac *.wav *.aac *.ogg *.m4a *.wma *.opus"), ("All files", "*.*")]
@@ -20,7 +21,11 @@ class InfoTab(BaseTab):
         info_frame.pack(fill=tk.X, pady=(0, 6))
 
         # Info display
-        self.info_text = tk.Text(info_frame, height=6, state=tk.DISABLED, font=("Consolas", 9))
+        self.info_text = tk.Text(
+            info_frame, height=6, state=tk.DISABLED, font=("Consolas", 9),
+            bg="#2d2d2d", fg="#e6e6e6", insertbackground="#e6e6e6",
+            relief=tk.FLAT, padx=6, pady=4,
+        )
         self.info_text.pack(fill=tk.X, pady=(0, 8))
 
         # Edit fields
