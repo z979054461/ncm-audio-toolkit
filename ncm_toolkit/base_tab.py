@@ -5,6 +5,8 @@ import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog, ttk
 
+from . import theme as T
+
 try:
     from tkinterdnd2 import DND_FILES
     _DND = True
@@ -17,17 +19,16 @@ class BaseTab(ttk.Frame):
 
     Subclasses must implement:
         _process_files(self, files: list[Path]) -> None
-            Run in worker thread. Use self.log() and self.update_status().
+            Run in worker thread. Use self.log() / self.update_status() / self.step_progress().
     """
 
-    # Subclass should set these
     TAB_NAME = "Tab"
-    FILE_EXTENSIONS: set[str] = set()  # e.g. {".ncm"} or {".mp3", ".flac"}
+    FILE_EXTENSIONS: set[str] = set()
     FILE_DIALOG_TITLE = "选择文件"
     FILE_DIALOG_TYPES = [("All files", "*.*")]
 
     def __init__(self, parent):
-        super().__init__(parent, padding=8)
+        super().__init__(parent, padding=10)
         self.files: list[Path] = []
         self._stop_event = threading.Event()
         self._msg_queue: list[str] = []
@@ -39,15 +40,23 @@ class BaseTab(ttk.Frame):
     # ── UI ──────────────────────────────────────────────
 
     def _build_ui(self):
-        # Drop zone
-        self.drop_frame = ttk.Frame(self, relief="groove", borderwidth=2)
-        self.drop_frame.pack(fill=tk.X, pady=(0, 6))
-        ttk.Label(self.drop_frame, text=f"拖拽文件到此处（支持: {', '.join(self.FILE_EXTENSIONS) or '所有文件'}）",
-                  font=("Segoe UI", 10), foreground="gray").pack(padx=16, pady=12)
+        # Drop zone（更大、带色调）
+        self.drop_frame = tk.Frame(
+            self, bg=T.DROP_BG,
+            highlightbackground=T.DROP_BORDER, highlightthickness=1,
+        )
+        self.drop_frame.pack(fill=tk.X, pady=(0, 10))
+        exts = ", ".join(self.FILE_EXTENSIONS) or "所有文件"
+        tk.Label(self.drop_frame, text="\U0001F4C2", bg=T.DROP_BG, fg=T.ACCENT,
+                 font=(T.FONT, 26)).pack(pady=(22, 0))
+        tk.Label(self.drop_frame, text="拖拽文件到此处", bg=T.DROP_BG, fg=T.FG,
+                 font=(T.FONT, 12)).pack(pady=(4, 0))
+        tk.Label(self.drop_frame, text=f"支持: {exts}", bg=T.DROP_BG, fg=T.FG_DIM,
+                 font=(T.FONT, 9)).pack(pady=(2, 22))
 
         # Button row
         btn_row = ttk.Frame(self)
-        btn_row.pack(fill=tk.X, pady=(0, 4))
+        btn_row.pack(fill=tk.X, pady=(0, 6))
         ttk.Button(btn_row, text="添加文件", command=self._add_files).pack(side=tk.LEFT, padx=(0, 6))
         ttk.Button(btn_row, text="添加文件夹", command=self._add_folder).pack(side=tk.LEFT, padx=(0, 6))
         ttk.Button(btn_row, text="移除选中", command=self._remove_selected).pack(side=tk.LEFT, padx=(0, 6))
@@ -55,7 +64,7 @@ class BaseTab(ttk.Frame):
 
         # File list
         list_frame = ttk.Frame(self)
-        list_frame.pack(fill=tk.BOTH, expand=True, pady=(0, 6))
+        list_frame.pack(fill=tk.BOTH, expand=True, pady=(0, 8))
         columns = ("name", "status")
         self.tree = ttk.Treeview(list_frame, columns=columns, show="headings", height=6)
         self.tree.heading("name", text="文件名")
@@ -67,19 +76,20 @@ class BaseTab(ttk.Frame):
         self.tree.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
         sb.pack(side=tk.RIGHT, fill=tk.Y)
 
-        # Extra settings area (subclass can override _build_settings)
-        self.settings_frame = ttk.LabelFrame(self, text="设置", padding=6)
-        self.settings_frame.pack(fill=tk.X, pady=(0, 6))
+        # Settings area (subclass overrides _build_settings)
+        self.settings_frame = ttk.LabelFrame(self, text="设置", padding=8)
+        self.settings_frame.pack(fill=tk.X, pady=(0, 8))
         self._build_settings()
 
         # Controls
         ctrl = ttk.Frame(self)
-        ctrl.pack(fill=tk.X, pady=(0, 6))
-        self.start_btn = ttk.Button(ctrl, text="开始处理", command=self._on_start)
+        ctrl.pack(fill=tk.X, pady=(0, 8))
+        self.start_btn = ttk.Button(ctrl, text="开始处理", style="Accent.TButton", command=self._on_start)
         self.start_btn.pack(side=tk.LEFT, padx=(0, 8))
         self.stop_btn = ttk.Button(ctrl, text="停止", command=self._on_stop, state=tk.DISABLED)
         self.stop_btn.pack(side=tk.LEFT, padx=(0, 12))
-        self.progress = ttk.Progressbar(ctrl, mode="indeterminate", length=180)
+        # 进度条：determinate，空闲时为空，处理中按文件推进
+        self.progress = ttk.Progressbar(ctrl, mode="determinate", value=0, maximum=100, length=200)
         self.progress.pack(side=tk.LEFT, fill=tk.X, expand=True)
 
         # Log
@@ -87,7 +97,7 @@ class BaseTab(ttk.Frame):
         log_frame.pack(fill=tk.BOTH, expand=True)
         self.log_text = tk.Text(
             log_frame, height=6, state=tk.DISABLED, font=("Consolas", 9),
-            bg="#2d2d2d", fg="#e6e6e6", insertbackground="#e6e6e6",
+            bg="#26262c", fg=T.FG, insertbackground=T.FG,
             relief=tk.FLAT, padx=6, pady=4,
         )
         log_sb = ttk.Scrollbar(log_frame, orient=tk.VERTICAL, command=self.log_text.yview)
@@ -102,7 +112,7 @@ class BaseTab(ttk.Frame):
 
     def _build_settings(self):
         """Override in subclass to add tab-specific settings."""
-        ttk.Label(self.settings_frame, text="（无额外设置）", foreground="gray").pack(side=tk.LEFT)
+        ttk.Label(self.settings_frame, text="（无额外设置）", foreground=T.FG_DIM).pack(side=tk.LEFT)
 
     # ── File management ─────────────────────────────────
 
@@ -173,7 +183,8 @@ class BaseTab(ttk.Frame):
         self._stop_event.clear()
         self.start_btn.configure(state=tk.DISABLED)
         self.stop_btn.configure(state=tk.NORMAL)
-        self.progress.start(10)
+        # 重置进度条
+        self.progress.configure(maximum=len(self.files), value=0)
         self._worker = threading.Thread(target=self._process_files, args=(self.files[:],), daemon=True)
         self._worker.start()
 
@@ -189,9 +200,15 @@ class BaseTab(ttk.Frame):
         """Override in subclass. Runs in worker thread."""
         raise NotImplementedError
 
+    def step_progress(self):
+        """每处理完一个文件调用一次，推进进度条。"""
+        def _do():
+            self.progress.configure(value=self.progress["value"] + 1)
+        self.after(0, _do)
+
     def _finish(self):
         def _do():
-            self.progress.stop()
+            self.progress.configure(value=self.progress["maximum"])
             self.start_btn.configure(state=tk.NORMAL)
             self.stop_btn.configure(state=tk.DISABLED)
             self.log("── 处理完成 ──")

@@ -20,6 +20,8 @@ def main():
         "--windowed",
         "--name", "audio-toolbox",
         "--clean",
+        "--icon", "assets/app.ico",
+        "--add-data", "assets/app.png;assets",
         "--hidden-import", "tkinterdnd2",
         "--hidden-import", "mutagen",
         "--hidden-import", "sv_ttk",

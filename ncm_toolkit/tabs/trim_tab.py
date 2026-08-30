@@ -49,5 +49,6 @@ class TrimTab(BaseTab):
         else:
             self.log(f"  [失败] {res.message}")
             self.update_status(f.name, f"失败: {res.message}")
+        self.step_progress()
 
         self._finish()

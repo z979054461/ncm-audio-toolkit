@@ -54,5 +54,6 @@ class ConvertTab(BaseTab):
             else:
                 self.log(f"  [失败] {conv.message}")
                 self.update_status(f.name, f"失败: {conv.message}")
+            self.step_progress()
 
         self._finish()

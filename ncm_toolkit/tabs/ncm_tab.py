@@ -43,8 +43,10 @@ class NcmTab(BaseTab):
             if not dec.success:
                 self.log(f"  [失败] 解码: {dec.message}")
                 self.update_status(f.name, f"失败: {dec.message}")
+                self.step_progress()
                 continue
             self.log(f"  [成功] {dec.message}")
             self.update_status(f.name, f"完成 -> {dec.output.name}")
+            self.step_progress()
 
         self._finish()
