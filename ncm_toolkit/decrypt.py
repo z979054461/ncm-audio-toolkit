@@ -20,6 +20,12 @@ def find_executable(name: str, custom_path: str | None = None) -> Path | None:
     return Path(found) if found else None
 
 
+def _creation_flags():
+    if sys.platform == "win32":
+        return subprocess.CREATE_NO_WINDOW
+    return 0
+
+
 def decrypt_file(
     ncm_path: Path,
     output_dir: Path | None,
@@ -33,7 +39,8 @@ def decrypt_file(
     if remove_original:
         cmd.append("-m")
 
-    result = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8")
+    result = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8",
+                            creationflags=_creation_flags())
 
     for line in result.stdout.splitlines():
         if "[Done]" in line and "->" in line:
@@ -62,7 +69,8 @@ def decrypt_directory(
     if remove_original:
         cmd.append("-m")
 
-    result = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8")
+    result = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8",
+                            creationflags=_creation_flags())
     results = []
 
     for line in result.stdout.splitlines():

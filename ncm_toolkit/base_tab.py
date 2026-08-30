@@ -174,6 +174,15 @@ class BaseTab(ttk.Frame):
         # Tree selection binding
         self.tree.bind("<<TreeviewSelect>>", self._on_tree_select)
 
+        # Ctrl+A select all
+        self.tree.bind("<Control-a>", self._select_all)
+
+    def _select_all(self, _event=None):
+        children = self.tree.get_children()
+        if children:
+            self.tree.selection_set(children)
+        return "break"
+
     def _build_spectrum_area(self):
         """Build spectrum canvas + transport controls. Called before settings_frame."""
         self.spectrum_frame = ttk.LabelFrame(self, text="预览", padding=6)

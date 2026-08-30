@@ -16,7 +16,7 @@ _TIME_RE = re.compile(r"time=(\d+):(\d+):(\d+\.\d+)")
 
 
 def _creation_flags():
-    if sys.platform == "win32" and hasattr(sys, "frozen"):
+    if sys.platform == "win32":
         return subprocess.CREATE_NO_WINDOW
     return 0
 
