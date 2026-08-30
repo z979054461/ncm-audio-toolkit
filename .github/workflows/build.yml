@@ -9,6 +9,9 @@ on:
 jobs:
   build:
     runs-on: windows-latest
+    permissions:
+      # Create Release 步骤需要写权限（新仓库默认 token 只读）
+      contents: write
     env:
       # 运行器控制台默认 cp1252，强制 Python 用 UTF-8 输出，
       # 否则脚本里的中文会触发 UnicodeEncodeError
