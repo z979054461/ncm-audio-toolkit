@@ -10,7 +10,7 @@
 
 ## 截图
 
-> 待补充 — 欢迎提交 PR 添加截图
+![深色主题主界面](assets/screenshots/app-dark.png)
 
 ## 功能
 
@@ -23,7 +23,7 @@
 | 音频合并 | 多段音频拼接为一个文件，自动重编码保证兼容 |
 | 音频信息 | 查看格式/时长/比特率，编辑标题/艺术家/专辑标签 |
 
-特性：拖拽文件到列表、批量处理、实时日志、深色主题、手型光标反馈。
+特性：拖拽文件到列表、批量处理、实时日志、深色/浅色主题切换（自动记忆）、手型光标反馈。
 
 ## 快速开始
 
@@ -59,7 +59,7 @@ Python 依赖：
 ### 环境
 
 ```bash
-git clone https://github.com/<your-username>/ncm-audio-toolkit.git
+git clone https://github.com/z979054461/ncm-audio-toolkit.git
 cd ncm-audio-toolkit
 pip install -r requirements.txt
 ```
@@ -129,9 +129,9 @@ ncm-audio-toolkit/
 │   ├── merge.py             # 音频合并
 │   ├── tags.py              # 元数据读写（mutagen）
 │   ├── paths.py             # 工具定位（同目录/缓存/内置）
-│   ├── theme.py             # 深色主题配色
+│   ├── theme.py             # 深/浅双主题配色与偏好持久化
 │   └── tabs/                # 6 个功能 Tab
-├── assets/                  # 图标资源
+├── assets/                  # 图标与截图资源
 ├── installer/               # Inno Setup 语言文件
 ├── .github/workflows/       # CI 工作流
 ├── build.py                 # PyInstaller 打包
