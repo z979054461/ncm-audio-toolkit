@@ -14,6 +14,8 @@ DefaultDirName={autopf}\{#MyAppName}
 DefaultGroupName={#MyAppName}
 ; 安装到 Program Files 需要管理员权限
 PrivilegesRequired=admin
+CloseApplications=yes
+RestartApplications=no
 OutputDir=release
 OutputBaseFilename={#MyAppName}-安装程序-{#MyAppVersion}
 Compression=lzma2/max

@@ -8,6 +8,7 @@ from ..paths import resolve
 class ExtractTab(BaseTab):
     TAB_NAME = "视频提取音频"
     ICON = "\U0001F3AC"
+    HAS_SPECTRUM = True
     FILE_EXTENSIONS = {".mp4", ".mkv", ".avi", ".mov", ".wmv", ".flv", ".webm"}
     FILE_DIALOG_TITLE = "选择视频文件"
     FILE_DIALOG_TYPES = [("Video files", "*.mp4 *.mkv *.avi *.mov *.wmv *.flv *.webm"), ("All files", "*.*")]
@@ -48,7 +49,10 @@ class ExtractTab(BaseTab):
             self.log(f"[{i}/{total}] {f.name}")
             self.update_status(f.name, "提取中...")
 
-            res = extract_audio(f, None, ffm_bin, fmt, br)
+            def on_progress(fraction, _tab=self):
+                _tab.set_file_progress(fraction)
+
+            res = extract_audio(f, None, ffm_bin, fmt, br, progress_cb=on_progress)
             if res.success:
                 self.log(f"  [成功] {res.message}")
                 self.update_status(f.name, f"完成 -> {res.output.name}")

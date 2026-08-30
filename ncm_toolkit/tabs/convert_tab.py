@@ -8,6 +8,7 @@ from ..paths import resolve
 class ConvertTab(BaseTab):
     TAB_NAME = "格式转换"
     ICON = "\U0001F504"
+    HAS_SPECTRUM = True
     FILE_EXTENSIONS = {".mp3", ".flac", ".wav", ".aac", ".ogg", ".m4a", ".wma", ".opus"}
     FILE_DIALOG_TITLE = "选择音频文件"
     FILE_DIALOG_TYPES = [("Audio files", "*.mp3 *.flac *.wav *.aac *.ogg *.m4a *.wma *.opus"), ("All files", "*.*")]
@@ -47,7 +48,10 @@ class ConvertTab(BaseTab):
             self.log(f"[{i}/{total}] {f.name}")
             self.update_status(f.name, "转换中...")
 
-            conv = convert_file(f, fmt, None, ffm_bin, br)
+            def on_progress(fraction, _tab=self):
+                _tab.set_file_progress(fraction)
+
+            conv = convert_file(f, fmt, None, ffm_bin, br, progress_cb=on_progress)
             if conv.success:
                 self.log(f"  [成功] {conv.message}")
                 self.update_status(f.name, f"完成 -> {conv.output.name}")

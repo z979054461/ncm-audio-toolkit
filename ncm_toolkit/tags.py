@@ -1,4 +1,8 @@
 from dataclasses import dataclass, field
+import json
+import shutil
+import subprocess
+import sys
 from pathlib import Path
 
 from mutagen import File as MutagenFile
@@ -22,6 +26,13 @@ class AudioInfo:
 
 
 def read_audio_info(file_path: Path) -> AudioInfo | None:
+    info = _read_mutagen(file_path)
+    if info:
+        return info
+    return _read_ffprobe(file_path)
+
+
+def _read_mutagen(file_path: Path) -> AudioInfo | None:
     try:
         audio = MutagenFile(str(file_path))
         if audio is None:
@@ -68,6 +79,56 @@ def read_audio_info(file_path: Path) -> AudioInfo | None:
         return info
     except Exception:
         return None
+
+
+def _read_ffprobe(file_path: Path) -> AudioInfo | None:
+    """Fallback: use ffprobe for video containers and formats mutagen can't read."""
+    ffprobe = shutil.which("ffprobe")
+    if not ffprobe:
+        from .paths import resolve
+        ffm = resolve("ffmpeg")
+        if ffm:
+            ffprobe_path = ffm.parent / "ffprobe.exe" if sys.platform == "win32" else ffm.parent / "ffprobe"
+            if ffprobe_path.is_file():
+                ffprobe = str(ffprobe_path)
+    if not ffprobe:
+        return None
+
+    cmd = [
+        ffprobe, "-v", "error",
+        "-show_entries", "format=duration,bit_rate",
+        "-of", "json",
+        str(file_path),
+    ]
+    flags = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
+    try:
+        result = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8",
+                                errors="replace", creationflags=flags, timeout=10)
+    except Exception:
+        return None
+
+    if result.returncode != 0:
+        return None
+
+    try:
+        data = json.loads(result.stdout)
+    except json.JSONDecodeError:
+        return None
+
+    fmt = data.get("format", {})
+
+    info = AudioInfo(path=file_path)
+    info.format = file_path.suffix.lstrip(".")
+
+    dur = fmt.get("duration")
+    if dur:
+        info.duration = float(dur)
+
+    br = fmt.get("bit_rate")
+    if br:
+        info.bitrate = int(br) // 1000
+
+    return info
 
 
 def write_tags(file_path: Path, title: str = "", artist: str = "", album: str = "") -> bool:

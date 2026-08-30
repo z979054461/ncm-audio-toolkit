@@ -1,17 +1,35 @@
-"""Base tab with shared UI: file list, log, progress, start/stop, drag-drop."""
+"""Base tab with shared UI: file list, log, progress, start/stop, drag-drop, spectrum."""
 
+import os
+import sys
 import threading
 import tkinter as tk
 from pathlib import Path
-from tkinter import filedialog, ttk
+from tkinter import filedialog, messagebox, ttk
 
 from . import theme as T
+from .paths import resolve
 
 try:
     from tkinterdnd2 import DND_FILES
     _DND = True
 except ImportError:
     _DND = False
+
+try:
+    from .player import AudioPlayer, PlayerState, format_time
+    from .spectrum_canvas import SpectrumCanvas
+    from .tags import read_audio_info
+    _HAS_PLAYER = True
+except ImportError:
+    _HAS_PLAYER = False
+
+
+_STATUS_EMOJI = {
+    "等待中": "\u23f3",
+    "完成": "\u2705",
+    "失败": "\u274c",
+}
 
 
 class BaseTab(ttk.Frame):
@@ -20,12 +38,18 @@ class BaseTab(ttk.Frame):
     Subclasses must implement:
         _process_files(self, files: list[Path]) -> None
             Run in worker thread. Use self.log() / self.update_status() / self.step_progress().
+
+    Class attributes to customize:
+        HAS_SPECTRUM: bool — show spectrum canvas + playback controls
     """
 
     TAB_NAME = "Tab"
     FILE_EXTENSIONS: set[str] = set()
     FILE_DIALOG_TITLE = "选择文件"
     FILE_DIALOG_TYPES = [("All files", "*.*")]
+    HINT_TEMPLATE = "已导入 {n} 个文件，点击「开始处理」"
+    START_BUTTON_TEXT = "开始处理"
+    HAS_SPECTRUM = False
 
     def __init__(self, parent):
         super().__init__(parent, padding=10)
@@ -33,48 +57,78 @@ class BaseTab(ttk.Frame):
         self._stop_event = threading.Event()
         self._msg_queue: list[str] = []
         self._worker: threading.Thread | None = None
+        self._player: AudioPlayer | None = None
+        self._loaded_path: Path | None = None
+        self._on_playing_change = None  # callback(index, is_playing) set by App
 
         self._build_ui()
         self.after(100, self._poll_messages)
+        self.bind("<Destroy>", self._on_tab_destroy)
 
     # ── UI ──────────────────────────────────────────────
 
     def _build_ui(self):
-        # Drop zone（更大、带色调）
-        self.drop_frame = tk.Frame(
-            self, bg=T.DROP_BG,
-            highlightbackground=T.DROP_BORDER, highlightthickness=1,
-        )
-        self.drop_frame.pack(fill=tk.X, pady=(0, 10))
-        exts = ", ".join(self.FILE_EXTENSIONS) or "所有文件"
-        tk.Label(self.drop_frame, text="\U0001F4C2", bg=T.DROP_BG, fg=T.ACCENT,
-                 font=(T.FONT, 26)).pack(pady=(22, 0))
-        tk.Label(self.drop_frame, text="拖拽文件到此处", bg=T.DROP_BG, fg=T.FG,
-                 font=(T.FONT, 12)).pack(pady=(4, 0))
-        tk.Label(self.drop_frame, text=f"支持: {exts}", bg=T.DROP_BG, fg=T.FG_DIM,
-                 font=(T.FONT, 9)).pack(pady=(2, 22))
-
         # Button row
         btn_row = ttk.Frame(self)
         btn_row.pack(fill=tk.X, pady=(0, 6))
         ttk.Button(btn_row, text="添加文件", command=self._add_files).pack(side=tk.LEFT, padx=(0, 6))
         ttk.Button(btn_row, text="添加文件夹", command=self._add_folder).pack(side=tk.LEFT, padx=(0, 6))
         ttk.Button(btn_row, text="移除选中", command=self._remove_selected).pack(side=tk.LEFT, padx=(0, 6))
-        ttk.Button(btn_row, text="清空列表", command=self._clear_list).pack(side=tk.LEFT)
+        ttk.Button(btn_row, text="清空列表", command=self._clear_list).pack(side=tk.LEFT, padx=(0, 6))
+        ttk.Button(btn_row, text="\u2191 上移", command=self._move_up).pack(side=tk.LEFT, padx=(0, 4))
+        ttk.Button(btn_row, text="\u2193 下移", command=self._move_down).pack(side=tk.LEFT)
 
-        # File list
-        list_frame = ttk.Frame(self)
-        list_frame.pack(fill=tk.BOTH, expand=True, pady=(0, 8))
-        columns = ("name", "status")
-        self.tree = ttk.Treeview(list_frame, columns=columns, show="headings", height=6)
+        # File list (also the drop target)
+        self.list_frame = ttk.Frame(self)
+        self.list_frame.pack(fill=tk.BOTH, expand=True, pady=(0, 8))
+        columns = ("name", "info", "status")
+        self.tree = ttk.Treeview(self.list_frame, columns=columns, show="headings", height=6)
         self.tree.heading("name", text="文件名")
+        self.tree.heading("info", text="信息")
         self.tree.heading("status", text="状态")
-        self.tree.column("name", width=380, minwidth=150)
-        self.tree.column("status", width=280, minwidth=100)
-        sb = ttk.Scrollbar(list_frame, orient=tk.VERTICAL, command=self.tree.yview)
+        self.tree.column("name", width=180, minwidth=100)
+        self.tree.column("info", width=260, minwidth=150)
+        self.tree.column("status", width=120, minwidth=80)
+        sb = ttk.Scrollbar(self.list_frame, orient=tk.VERTICAL, command=self.tree.yview)
         self.tree.configure(yscrollcommand=sb.set)
         self.tree.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
         sb.pack(side=tk.RIGHT, fill=tk.Y)
+
+        # Selection highlight color
+        style = ttk.Style(self)
+        style.configure("Treeview", selectbackground="#4cc2ff", selectforeground="white",
+                        fieldbackground=T.CONTENT_BG, background=T.CONTENT_BG,
+                        foreground=T.FG, rowheight=24)
+        style.map("Treeview",
+                  background=[("selected", "#4cc2ff")],
+                  foreground=[("selected", "white")])
+
+        # Status tags for colored emoji
+        self.tree.tag_configure("status_done", foreground=T.GREEN)
+        self.tree.tag_configure("status_fail", foreground=T.RED)
+        self.tree.tag_configure("drop_target", background=T.DROP_TARGET)
+
+        # Right-click context menu
+        self._ctx_menu = tk.Menu(self, tearoff=0)
+        self._ctx_menu.add_command(label="打开所在目录", command=self._open_directory)
+        self._ctx_menu.add_command(label="复制文件路径", command=self._copy_path)
+        self.tree.bind("<Button-3>", self._on_right_click)
+
+        # Placeholder shown when list is empty
+        self.placeholder = tk.Label(
+            self.list_frame, text="\U0001F4C2 拖拽文件到此处",
+            bg=T.DROP_BG, fg=T.FG_DIM, font=(T.FONT, 11),
+        )
+        self.placeholder.place(relx=0.5, rely=0.45, anchor="center")
+
+        # Processing hint
+        self.hint_var = tk.StringVar(value="拖拽或添加文件后开始处理")
+        self.hint_label = ttk.Label(self, textvariable=self.hint_var, foreground=T.FG_DIM)
+        self.hint_label.pack(fill=tk.X, pady=(0, 4))
+
+        # Spectrum area (optional)
+        if self.HAS_SPECTRUM and _HAS_PLAYER:
+            self._build_spectrum_area()
 
         # Settings area (subclass overrides _build_settings)
         self.settings_frame = ttk.LabelFrame(self, text="设置", padding=8)
@@ -84,11 +138,10 @@ class BaseTab(ttk.Frame):
         # Controls
         ctrl = ttk.Frame(self)
         ctrl.pack(fill=tk.X, pady=(0, 8))
-        self.start_btn = ttk.Button(ctrl, text="开始处理", style="Accent.TButton", command=self._on_start)
+        self.start_btn = ttk.Button(ctrl, text=self.START_BUTTON_TEXT, style="Accent.TButton", command=self._on_start)
         self.start_btn.pack(side=tk.LEFT, padx=(0, 8))
         self.stop_btn = ttk.Button(ctrl, text="停止", command=self._on_stop, state=tk.DISABLED)
         self.stop_btn.pack(side=tk.LEFT, padx=(0, 12))
-        # 进度条：determinate，空闲时为空，处理中按文件推进
         self.progress = ttk.Progressbar(ctrl, mode="determinate", value=0, maximum=100, length=200)
         self.progress.pack(side=tk.LEFT, fill=tk.X, expand=True)
 
@@ -97,7 +150,7 @@ class BaseTab(ttk.Frame):
         log_frame.pack(fill=tk.BOTH, expand=True)
         self.log_text = tk.Text(
             log_frame, height=6, state=tk.DISABLED, font=("Consolas", 9),
-            bg="#26262c", fg=T.FG, insertbackground=T.FG,
+            bg=T.LOG_BG, fg=T.FG, insertbackground=T.FG,
             relief=tk.FLAT, padx=6, pady=4,
         )
         log_sb = ttk.Scrollbar(log_frame, orient=tk.VERTICAL, command=self.log_text.yview)
@@ -105,14 +158,155 @@ class BaseTab(ttk.Frame):
         self.log_text.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
         log_sb.pack(side=tk.RIGHT, fill=tk.Y)
 
-        # DnD
+        # DnD on list area
         if _DND:
-            self.drop_frame.drop_target_register(DND_FILES)
-            self.drop_frame.dnd_bind("<<Drop>>", self._on_drop)
+            for w in (self.list_frame, self.tree):
+                w.drop_target_register(DND_FILES)
+                w.dnd_bind("<<Drop>>", self._on_drop)
+
+        # Drag-to-reorder within the tree
+        self._drag_iid: str | None = None
+        self._drag_target_iid: str | None = None
+        self.tree.bind("<ButtonPress-1>", self._on_reorder_press, add="+")
+        self.tree.bind("<B1-Motion>", self._on_reorder_drag, add="+")
+        self.tree.bind("<ButtonRelease-1>", self._on_reorder_release, add="+")
+
+        # Tree selection binding
+        self.tree.bind("<<TreeviewSelect>>", self._on_tree_select)
+
+    def _build_spectrum_area(self):
+        """Build spectrum canvas + transport controls. Called before settings_frame."""
+        self.spectrum_frame = ttk.LabelFrame(self, text="预览", padding=6)
+        self.spectrum_frame.pack(fill=tk.X, pady=(0, 6))
+
+        on_handles = self._on_handles if hasattr(self, '_on_handles') else None
+        self.spectrum = SpectrumCanvas(
+            self.spectrum_frame, height=120,
+            on_seek=self._on_seek,
+            on_handles=on_handles,
+        )
+        self.spectrum.pack(fill=tk.X, pady=(0, 4))
+
+        self.spectrum_transport = ttk.Frame(self.spectrum_frame)
+        self.spectrum_transport.pack(fill=tk.X)
+
+        self.play_btn = tk.Button(
+            self.spectrum_transport, text="\u25B6", font=(T.FONT, 11),
+            bg=T.ACCENT, fg="white", activebackground=T.ACCENT_HOVER,
+            activeforeground="white", relief=tk.FLAT, width=3,
+            cursor="hand2", command=self._toggle_play,
+        )
+        self.play_btn.pack(side=tk.LEFT, padx=(0, 8))
+
+        self.time_var = tk.StringVar(value="--:--.-")
+        self.time_label = ttk.Label(self.spectrum_transport, textvariable=self.time_var,
+                                    foreground=T.FG, font=("Consolas", 10))
+        self.time_label.pack(side=tk.LEFT)
 
     def _build_settings(self):
         """Override in subclass to add tab-specific settings."""
         ttk.Label(self.settings_frame, text="（无额外设置）", foreground=T.FG_DIM).pack(side=tk.LEFT)
+
+    def retheme(self):
+        """主题切换后重刷本页的颜色（tk 控件由 App 统一重映射，这里处理其余细节）。"""
+        self.tree.tag_configure("status_done", foreground=T.GREEN)
+        self.tree.tag_configure("status_fail", foreground=T.RED)
+        self.tree.tag_configure("drop_target", background=T.DROP_TARGET)
+        self.placeholder.configure(bg=T.DROP_BG, fg=T.FG_DIM)
+        self.hint_label.configure(foreground=T.FG_DIM)
+        self.log_text.configure(bg=T.LOG_BG, fg=T.FG, insertbackground=T.FG)
+        if self.HAS_SPECTRUM and _HAS_PLAYER:
+            self.play_btn.configure(bg=T.ACCENT, activebackground=T.ACCENT_HOVER)
+            self.time_label.configure(foreground=T.FG)
+            self.spectrum.retheme()
+
+    # ── Spectrum / Player ───────────────────────────────
+
+    def _ensure_player(self) -> AudioPlayer | None:
+        if self._player is not None:
+            return self._player
+        ffm = resolve("ffmpeg")
+        if not ffm:
+            return None
+        self._player = AudioPlayer(ffm)
+        self._player.on_tick = self._on_tick
+        self._player.on_state_change = self._on_player_state
+        return self._player
+
+    def _on_tree_select(self, _event=None):
+        f = self._selected_file()
+        if f and f != self._loaded_path:
+            if self.HAS_SPECTRUM and _HAS_PLAYER:
+                self._load_file(f)
+
+    def _selected_file(self) -> Path | None:
+        sel = self.tree.selection()
+        if not sel:
+            return None
+        name = self.tree.item(sel[0])["values"][0]
+        for f in self.files:
+            if f.name == name:
+                return f
+        return None
+
+    def _load_file(self, path: Path):
+        player = self._ensure_player()
+        if not player:
+            return
+        self._loaded_path = path
+        self.spectrum.clear()
+        self.time_var.set("加载中...")
+
+        def on_ready(duration):
+            self.after(0, lambda: self._on_loaded(player, duration))
+
+        def on_error(msg):
+            self.after(0, lambda: self._on_load_error(msg))
+
+        player.load(path, on_ready=on_ready, on_error=on_error)
+
+    def _on_loaded(self, player: AudioPlayer, duration: float):
+        if player.spectrum is not None:
+            self.spectrum.set_spectrum(player.spectrum, duration)
+        end = format_time(duration)
+        self.time_var.set(f"00:00.0 / {end}")
+
+    def _on_load_error(self, msg: str):
+        self.spectrum.clear()
+        self.time_var.set("--:--.-")
+
+    def _toggle_play(self):
+        player = self._ensure_player()
+        if not player:
+            return
+        if player.state == PlayerState.PLAYING:
+            player.pause()
+        elif player.state in (PlayerState.READY, PlayerState.PAUSED):
+            player.play()
+        elif player.state == PlayerState.IDLE and self._loaded_path:
+            self._load_file(self._loaded_path)
+
+    def _on_seek(self, position: float):
+        player = self._ensure_player()
+        if player and player.state != PlayerState.IDLE:
+            player.seek(position)
+
+    def _on_tick(self, position: float):
+        def _do():
+            self.spectrum.set_position(position)
+            dur = self._player.duration if self._player else 0
+            self.time_var.set(f"{format_time(position)} / {format_time(dur)}")
+        self.after(0, _do)
+
+    def _on_player_state(self, state: PlayerState):
+        def _do():
+            if state == PlayerState.PLAYING:
+                self.play_btn.configure(text="\u23F8")
+            else:
+                self.play_btn.configure(text="\u25B6")
+            if self._on_playing_change:
+                self._on_playing_change(state == PlayerState.PLAYING)
+        self.after(0, _do)
 
     # ── File management ─────────────────────────────────
 
@@ -134,16 +328,89 @@ class BaseTab(ttk.Frame):
             name = self.tree.item(iid)["values"][0]
             self.files = [f for f in self.files if f.name != name]
             self.tree.delete(iid)
+        self._refresh_list_ui()
 
     def _clear_list(self):
         self.files.clear()
         for iid in self.tree.get_children():
             self.tree.delete(iid)
+        self._refresh_list_ui()
+
+    def _move_up(self):
+        sel = self.tree.selection()
+        if not sel:
+            return
+        iid = sel[0]
+        children = self.tree.get_children()
+        idx = list(children).index(iid)
+        if idx <= 0:
+            return
+        self.files[idx], self.files[idx - 1] = self.files[idx - 1], self.files[idx]
+        self.tree.move(iid, "", idx - 1)
+        self.tree.selection_set(iid)
+        self._on_files_changed()
+
+    def _move_down(self):
+        sel = self.tree.selection()
+        if not sel:
+            return
+        iid = sel[0]
+        children = self.tree.get_children()
+        idx = list(children).index(iid)
+        if idx >= len(children) - 1:
+            return
+        self.files[idx], self.files[idx + 1] = self.files[idx + 1], self.files[idx]
+        self.tree.move(iid, "", idx + 1)
+        self.tree.selection_set(iid)
+        self._on_files_changed()
+
+    def _on_reorder_press(self, event):
+        region = self.tree.identify_region(event.x, event.y)
+        if region in ("separator", "heading", "nothing"):
+            self._drag_iid = None
+            return
+        iid = self.tree.identify_row(event.y)
+        self._drag_iid = iid if iid else None
+        self._drag_target_iid = None
+        self.tree.config(cursor="fleur")
+
+    def _on_reorder_drag(self, event):
+        if not self._drag_iid:
+            return
+        target_iid = self.tree.identify_row(event.y)
+        if not target_iid or target_iid == self._drag_iid:
+            return
+        self._clear_drop_target()
+        tags = tuple(self.tree.item(target_iid)["tags"])
+        self.tree.item(target_iid, tags=tags + ("drop_target",))
+        self._drag_target_iid = target_iid
+
+    def _on_reorder_release(self, event):
+        self.tree.config(cursor="")
+        self._clear_drop_target()
+        if self._drag_iid and self._drag_target_iid and self._drag_target_iid != self._drag_iid:
+            drag_idx = list(self.tree.get_children()).index(self._drag_iid)
+            target_idx = list(self.tree.get_children()).index(self._drag_target_iid)
+            self.files[drag_idx], self.files[target_idx] = self.files[target_idx], self.files[drag_idx]
+            self.tree.move(self._drag_iid, "", target_idx)
+            self._on_files_changed()
+        self._drag_iid = None
+        self._drag_target_iid = None
+
+    def _clear_drop_target(self):
+        """只移除拖拽高亮标签，保留状态色标签。"""
+        for iid in self.tree.get_children():
+            tags = self.tree.item(iid)["tags"]
+            if "drop_target" in tags:
+                self.tree.item(iid, tags=tuple(t for t in tags if t != "drop_target"))
 
     def add_file(self, p: Path):
         if p not in self.files:
             self.files.append(p)
-            self.tree.insert("", tk.END, values=(p.name, "等待中"))
+            self.tree.insert("", tk.END, values=(p.name, "", "\u23f3 等待中"))
+            self._refresh_list_ui()
+            # Load info in background
+            threading.Thread(target=self._load_file_info, args=(p,), daemon=True).start()
 
     def add_folder(self, d: Path):
         exts = self.FILE_EXTENSIONS or None
@@ -152,10 +419,36 @@ class BaseTab(ttk.Frame):
             if f.is_file() and (exts is None or f.suffix.lower() in exts):
                 if f not in self.files:
                     self.files.append(f)
-                    self.tree.insert("", tk.END, values=(f.name, "等待中"))
+                    self.tree.insert("", tk.END, values=(f.name, "", "\u23f3 等待中"))
                     count += 1
         if count:
             self.log(f"添加了 {count} 个文件。")
+            self._refresh_list_ui()
+            # Load info in background for all added files
+            for f in self.files[-count:]:
+                threading.Thread(target=self._load_file_info, args=(f,), daemon=True).start()
+
+    def _load_file_info(self, f: Path):
+        """Read audio info in background thread and update the info column."""
+        info = read_audio_info(f)
+        if info is None:
+            info_str = ""
+        else:
+            duration_str = f"{int(info.duration // 60)}:{int(info.duration % 60):02d}"
+            parts = [info.format.upper(), duration_str, f"{info.bitrate}kbps"]
+            if info.title:
+                parts.append(info.title)
+            info_str = " | ".join(parts)
+        self.after(0, lambda: self._update_info_column(f, info_str))
+
+    def _update_info_column(self, f: Path, info_str: str):
+        for iid in self.tree.get_children():
+            vals = self.tree.item(iid)["values"]
+            if vals[0] == f.name:
+                vals = list(vals)
+                vals[1] = info_str
+                self.tree.item(iid, values=vals)
+                break
 
     def _parse_dnd_paths(self, raw: str) -> list[str]:
         raw = raw.strip()
@@ -173,7 +466,59 @@ class BaseTab(ttk.Frame):
                 if not self.FILE_EXTENSIONS or ext in self.FILE_EXTENSIONS:
                     self.add_file(p)
 
-    # ── Processing ──────────────────────────────────────
+    def _refresh_list_ui(self):
+        n = len(self.files)
+        if n == 0:
+            self.placeholder.place(relx=0.5, rely=0.45, anchor="center")
+        else:
+            self.placeholder.place_forget()
+        if n == 0:
+            self.hint_var.set("拖拽或添加文件后开始处理")
+        else:
+            self.hint_var.set(self.HINT_TEMPLATE.format(n=n))
+        self._on_files_changed()
+
+    def _on_files_changed(self):
+        """Override in subclass to react to file list changes."""
+        if not self.files and self.HAS_SPECTRUM and _HAS_PLAYER:
+            self.spectrum.clear()
+            self.time_var.set("--:--.-")
+            self._loaded_path = None
+
+    # ── Context menu ────────────────────────────────────
+
+    def _on_right_click(self, event):
+        iid = self.tree.identify_row(event.y)
+        if iid:
+            self.tree.selection_set(iid)
+            self._ctx_menu.post(event.x_root, event.y_root)
+
+    def _open_directory(self):
+        sel = self.tree.selection()
+        if not sel:
+            return
+        name = self.tree.item(sel[0])["values"][0]
+        for f in self.files:
+            if f.name == name:
+                try:
+                    os.startfile(str(f.parent))
+                except Exception:
+                    messagebox.showerror("错误", f"无法打开目录: {f.parent}")
+                break
+
+    def _copy_path(self):
+        sel = self.tree.selection()
+        if not sel:
+            return
+        name = self.tree.item(sel[0])["values"][0]
+        for f in self.files:
+            if f.name == name:
+                self.clipboard_clear()
+                self.clipboard_append(str(f))
+                self.log(f"已复制路径: {f}")
+                break
+
+    # ── Processing ─────────────────────────────────────
 
     def _on_start(self):
         if not self.files:
@@ -183,10 +528,19 @@ class BaseTab(ttk.Frame):
         self._stop_event.clear()
         self.start_btn.configure(state=tk.DISABLED)
         self.stop_btn.configure(state=tk.NORMAL)
-        # 重置进度条
-        self.progress.configure(maximum=len(self.files), value=0)
-        self._worker = threading.Thread(target=self._process_files, args=(self.files[:],), daemon=True)
+
+        target_files = self._get_target_files()
+        self.progress.configure(maximum=len(target_files) * 100, value=0)
+        self._worker = threading.Thread(target=self._process_files, args=(target_files,), daemon=True)
         self._worker.start()
+
+    def _get_target_files(self) -> list[Path]:
+        """Return files to process: selected items if any, otherwise all files."""
+        sel = self.tree.selection()
+        if sel:
+            selected_names = {self.tree.item(iid)["values"][0] for iid in sel}
+            return [f for f in self.files if f.name in selected_names]
+        return self.files[:]
 
     def _validate(self) -> bool:
         """Override to add pre-start validation. Return False to block."""
@@ -201,9 +555,19 @@ class BaseTab(ttk.Frame):
         raise NotImplementedError
 
     def step_progress(self):
-        """每处理完一个文件调用一次，推进进度条。"""
+        """每处理完一个文件调用一次，推进进度条到下一个文件。"""
         def _do():
-            self.progress.configure(value=self.progress["value"] + 1)
+            current = self.progress["value"]
+            next_file = (int(current) // 100 + 1) * 100
+            self.progress.configure(value=next_file)
+        self.after(0, _do)
+
+    def set_file_progress(self, fraction: float):
+        """更新当前文件的内部进度（0.0 ~ 1.0），用于 ffmpeg 实时进度。"""
+        def _do():
+            current = self.progress["value"]
+            file_base = (int(current) // 100) * 100
+            self.progress.configure(value=file_base + fraction * 100)
         self.after(0, _do)
 
     def _finish(self):
@@ -211,10 +575,10 @@ class BaseTab(ttk.Frame):
             self.progress.configure(value=self.progress["maximum"])
             self.start_btn.configure(state=tk.NORMAL)
             self.stop_btn.configure(state=tk.DISABLED)
-            self.log("── 处理完成 ──")
+            self.log("\u2500\u2500 处理完成 \u2500\u2500")
         self.after(0, _do)
 
-    # ── Logging & status ────────────────────────────────
+    # ─ Logging & status ────────────────────────────────
 
     def log(self, msg: str):
         self._msg_queue.append(msg)
@@ -230,10 +594,29 @@ class BaseTab(ttk.Frame):
 
     def update_status(self, filename: str, status: str):
         def _do():
+            emoji = ""
+            tag = ""
+            for key, val in _STATUS_EMOJI.items():
+                if key in status:
+                    emoji = val + " "
+                    if key == "完成":
+                        tag = "status_done"
+                    elif key == "失败":
+                        tag = "status_fail"
+                    break
+            display = f"{emoji}{status}"
             for iid in self.tree.get_children():
-                if self.tree.item(iid)["values"][0] == filename:
-                    vals = list(self.tree.item(iid)["values"])
-                    vals[1] = status
-                    self.tree.item(iid, values=vals)
+                vals = self.tree.item(iid)["values"]
+                if vals[0] == filename:
+                    vals = list(vals)
+                    vals[2] = display
+                    self.tree.item(iid, values=vals, tags=(tag,) if tag else ())
                     break
         self.after(0, _do)
+
+    # ── Cleanup ─────────────────────────────────────────
+
+    def _on_tab_destroy(self, _event):
+        if self._player:
+            self._player.close()
+            self._player = None

@@ -1,0 +1,78 @@
+name: Build & Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Download ncmdump
+        shell: pwsh
+        run: |
+          $release = Invoke-RestMethod "https://api.github.com/repos/taurusxin/ncmdump/releases/latest"
+          $asset = $release.assets | Where-Object { $_.name -like '*windows*' -and $_.name -like '*.exe' } | Select-Object -First 1
+          if (-not $asset) {
+            # Fallback: try any .exe asset
+            $asset = $release.assets | Where-Object { $_.name -like '*.exe' } | Select-Object -First 1
+          }
+          if ($asset) {
+            Invoke-WebRequest -Uri $asset.browser_download_url -OutFile "ncmdump.exe"
+            Write-Host "Downloaded ncmdump: $($asset.name)"
+          } else {
+            Write-Error "No ncmdump Windows binary found in latest release"
+            exit 1
+          }
+
+      - name: Download ffmpeg
+        shell: pwsh
+        run: |
+          # Use gyan.dev essential build (static, no installer)
+          $url = "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip"
+          Invoke-WebRequest -Uri $url -OutFile "ffmpeg.zip"
+          Expand-Archive -Path "ffmpeg.zip" -DestinationPath "ffmpeg_tmp" -Force
+          $ffmpegExe = Get-ChildItem -Path "ffmpeg_tmp" -Recurse -Filter "ffmpeg.exe" | Select-Object -First 1
+          Copy-Item $ffmpegExe.FullName -Destination "ffmpeg.exe"
+          Remove-Item -Recurse -Force "ffmpeg.zip", "ffmpeg_tmp"
+          Write-Host "Downloaded ffmpeg"
+
+      - name: Build release
+        shell: pwsh
+        run: |
+          # Install Inno Setup
+          winget install JRSoftware.InnoSetup --accept-package-agreements --accept-source-agreements
+          $innoPath = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          if (Test-Path $innoPath) {
+            & $innoPath installer.iss
+          }
+          python make_release.py ncmdump.exe ffmpeg.exe
+
+      - name: Upload installer artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: audio-toolbox-installer
+          path: release/*.exe
+
+      - name: Create Release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: release/*.exe
+          generate_release_notes: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

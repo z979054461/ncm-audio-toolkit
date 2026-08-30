@@ -27,6 +27,10 @@ def main():
         "--hidden-import", "sv_ttk",
         "--hidden-import", "ncm_toolkit",
         "--hidden-import", "ncm_toolkit.tabs",
+        "--hidden-import", "numpy",
+        "--hidden-import", "sounddevice",
+        "--hidden-import", "cffi",
+        "--hidden-import", "pycparser",
         "--paths", ".",
     ]
 

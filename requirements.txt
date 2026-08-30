@@ -2,3 +2,6 @@ tkinterdnd2>=0.4
 pyinstaller>=6.0
 mutagen>=1.47
 sv-ttk>=2.6
+numpy>=2.0
+sounddevice>=0.5
+cffi>=1.17
