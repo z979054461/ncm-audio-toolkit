@@ -55,7 +55,7 @@ python make_release.py <ncmdump.exe路径> <ffmpeg.exe路径>
 
 产物：
 - `dist/audio-toolbox.exe` — 主程序
-- `release/AudioToolbox-Setup-*.exe` — 向导式安装程序
+- `release/AudioToolbox-Setup-*.exe` — 向导式安装程序（文件名须为 ASCII，中文名上传 Release 时会被净化）
 
 ## GitHub Actions
 

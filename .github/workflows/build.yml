@@ -20,10 +20,10 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Setup Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v6
         with:
           python-version: '3.12'
 
@@ -78,7 +78,7 @@ jobs:
           python make_release.py ncmdump.exe ffmpeg.exe
 
       - name: Upload installer artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         with:
           name: audio-toolbox-installer
           path: release/*.exe
@@ -89,5 +89,25 @@ jobs:
         with:
           files: release/*.exe
           generate_release_notes: true
+          body: |
+            ## 音频工具箱 ${{ github.ref_name }}
+
+            面向普通用户的一站式音频处理桌面工具：拖拽即用，内置 ncmdump 与 ffmpeg，无需安装任何依赖或配置环境变量。
+
+            ### 六大功能
+            - **NCM 解码** — 解密网易云音乐 `.ncm` 文件
+            - **格式转换** — mp3 / flac / wav / aac / ogg / m4a / wma / opus 互转，可选比特率
+            - **视频提取音频** — 从 mp4 / mkv / avi 等视频文件提取音轨
+            - **音频裁剪** — 频谱可视化 + 拖拽手柄选段，内置播放器试听，支持自定义输出文件名
+            - **音频合并** — 多段音频拼接为一个文件，支持混合格式输入
+            - **标签编辑** — 查看并批量修改标题 / 艺术家 / 专辑
+
+            ### 亮点
+            - 深色 / 浅色主题一键切换，自动记忆偏好
+            - 文件列表直接显示格式 | 时长 | 比特率 | 标题（支持视频文件）
+            - 拖拽导入、拖拽排序、实时进度与日志
+
+            ### 安装
+            下载下方 `AudioToolbox-Setup-*.exe` 双击按向导安装即可。
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
