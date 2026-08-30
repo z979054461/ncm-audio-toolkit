@@ -8,7 +8,7 @@ from ..paths import resolve
 class NcmTab(BaseTab):
     TAB_NAME = "NCM 解码"
     ICON = "\U0001F513"
-    HAS_SPECTRUM = True
+    HAS_PREVIEW = True
     FILE_EXTENSIONS = {".ncm"}
     FILE_DIALOG_TITLE = "选择 NCM 文件"
     FILE_DIALOG_TYPES = [("NCM files", "*.ncm"), ("All files", "*.*")]

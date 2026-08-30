@@ -1,4 +1,4 @@
-"""Base tab with shared UI: file list, log, progress, start/stop, drag-drop, spectrum."""
+"""Base tab with shared UI: file list, log, progress, start/stop, drag-drop, waveform preview."""
 
 import os
 import sys
@@ -18,7 +18,7 @@ except ImportError:
 
 try:
     from .player import AudioPlayer, PlayerState, format_time
-    from .spectrum_canvas import SpectrumCanvas
+    from .waveform_canvas import WaveformCanvas
     from .tags import read_audio_info
     _HAS_PLAYER = True
 except ImportError:
@@ -40,7 +40,7 @@ class BaseTab(ttk.Frame):
             Run in worker thread. Use self.log() / self.update_status() / self.step_progress().
 
     Class attributes to customize:
-        HAS_SPECTRUM: bool — show spectrum canvas + playback controls
+        HAS_PREVIEW: bool — show waveform canvas + playback controls
     """
 
     TAB_NAME = "Tab"
@@ -49,7 +49,7 @@ class BaseTab(ttk.Frame):
     FILE_DIALOG_TYPES = [("All files", "*.*")]
     HINT_TEMPLATE = "已导入 {n} 个文件，点击「开始处理」"
     START_BUTTON_TEXT = "开始处理"
-    HAS_SPECTRUM = False
+    HAS_PREVIEW = False
 
     def __init__(self, parent):
         super().__init__(parent, padding=10)
@@ -126,9 +126,9 @@ class BaseTab(ttk.Frame):
         self.hint_label = ttk.Label(self, textvariable=self.hint_var, foreground=T.FG_DIM)
         self.hint_label.pack(fill=tk.X, pady=(0, 4))
 
-        # Spectrum area (optional)
-        if self.HAS_SPECTRUM and _HAS_PLAYER:
-            self._build_spectrum_area()
+        # Waveform preview area (optional)
+        if self.HAS_PREVIEW and _HAS_PLAYER:
+            self._build_preview_area()
 
         # Settings area (subclass overrides _build_settings)
         self.settings_frame = ttk.LabelFrame(self, text="设置", padding=8)
@@ -186,24 +186,24 @@ class BaseTab(ttk.Frame):
             self.tree.selection_set(children)
         return "break"
 
-    def _build_spectrum_area(self):
-        """Build spectrum canvas + transport controls. Called before settings_frame."""
-        self.spectrum_frame = ttk.LabelFrame(self, text="预览", padding=6)
-        self.spectrum_frame.pack(fill=tk.X, pady=(0, 6))
+    def _build_preview_area(self):
+        """Build waveform canvas + transport controls. Called before settings_frame."""
+        self.preview_frame = ttk.LabelFrame(self, text="预览", padding=6)
+        self.preview_frame.pack(fill=tk.X, pady=(0, 6))
 
         on_handles = self._on_handles if hasattr(self, '_on_handles') else None
-        self.spectrum = SpectrumCanvas(
-            self.spectrum_frame, height=120,
+        self.waveform = WaveformCanvas(
+            self.preview_frame, height=120,
             on_seek=self._on_seek,
             on_handles=on_handles,
         )
-        self.spectrum.pack(fill=tk.X, pady=(0, 4))
+        self.waveform.pack(fill=tk.X, pady=(0, 4))
 
-        self.spectrum_transport = ttk.Frame(self.spectrum_frame)
-        self.spectrum_transport.pack(fill=tk.X)
+        self.transport_frame = ttk.Frame(self.preview_frame)
+        self.transport_frame.pack(fill=tk.X)
 
         self.play_btn = tk.Button(
-            self.spectrum_transport, text="\u25B6", font=(T.FONT, 11),
+            self.transport_frame, text="\u25B6", font=(T.FONT, 11),
             bg=T.ACCENT, fg="white", activebackground=T.ACCENT_HOVER,
             activeforeground="white", relief=tk.FLAT, width=3,
             cursor="hand2", command=self._toggle_play,
@@ -211,7 +211,7 @@ class BaseTab(ttk.Frame):
         self.play_btn.pack(side=tk.LEFT, padx=(0, 8))
 
         self.time_var = tk.StringVar(value="--:--.-")
-        self.time_label = ttk.Label(self.spectrum_transport, textvariable=self.time_var,
+        self.time_label = ttk.Label(self.transport_frame, textvariable=self.time_var,
                                     foreground=T.FG, font=("Consolas", 10))
         self.time_label.pack(side=tk.LEFT)
 
@@ -227,12 +227,12 @@ class BaseTab(ttk.Frame):
         self.placeholder.configure(bg=T.DROP_BG, fg=T.FG_DIM)
         self.hint_label.configure(foreground=T.FG_DIM)
         self.log_text.configure(bg=T.LOG_BG, fg=T.FG, insertbackground=T.FG)
-        if self.HAS_SPECTRUM and _HAS_PLAYER:
+        if self.HAS_PREVIEW and _HAS_PLAYER:
             self.play_btn.configure(bg=T.ACCENT, activebackground=T.ACCENT_HOVER)
             self.time_label.configure(foreground=T.FG)
-            self.spectrum.retheme()
+            self.waveform.retheme()
 
-    # ── Spectrum / Player ───────────────────────────────
+    # ── Preview / Player ────────────────────────────────
 
     def _ensure_player(self) -> AudioPlayer | None:
         if self._player is not None:
@@ -248,7 +248,7 @@ class BaseTab(ttk.Frame):
     def _on_tree_select(self, _event=None):
         f = self._selected_file()
         if f and f != self._loaded_path:
-            if self.HAS_SPECTRUM and _HAS_PLAYER:
+            if self.HAS_PREVIEW and _HAS_PLAYER:
                 player = self._ensure_player()
                 # 播放/加载中不打断：全选、切换选中都不应终止当前播放
                 if player and player.state in (PlayerState.PLAYING, PlayerState.LOADING):
@@ -256,7 +256,7 @@ class BaseTab(ttk.Frame):
                 self._load_file(f)
 
     def _on_double_click(self, event):
-        if not (self.HAS_SPECTRUM and _HAS_PLAYER):
+        if not (self.HAS_PREVIEW and _HAS_PLAYER):
             return
         iid = self.tree.identify_row(event.y)
         if not iid:
@@ -290,7 +290,7 @@ class BaseTab(ttk.Frame):
         if not player:
             return
         self._loaded_path = path
-        self.spectrum.clear()
+        self.waveform.clear()
         self.time_var.set("加载中...")
 
         def on_ready(duration):
@@ -302,15 +302,15 @@ class BaseTab(ttk.Frame):
         player.load(path, on_ready=on_ready, on_error=on_error)
 
     def _on_loaded(self, player: AudioPlayer, duration: float, autoplay: bool = False):
-        if player.spectrum is not None:
-            self.spectrum.set_spectrum(player.spectrum, duration)
+        if player.waveform is not None:
+            self.waveform.set_waveform(player.waveform, duration)
         end = format_time(duration)
         self.time_var.set(f"00:00.0 / {end}")
         if autoplay:
             player.play()
 
     def _on_load_error(self, msg: str):
-        self.spectrum.clear()
+        self.waveform.clear()
         self.time_var.set("--:--.-")
 
     def _toggle_play(self):
@@ -331,7 +331,7 @@ class BaseTab(ttk.Frame):
 
     def _on_tick(self, position: float):
         def _do():
-            self.spectrum.set_position(position)
+            self.waveform.set_position(position)
             dur = self._player.duration if self._player else 0
             self.time_var.set(f"{format_time(position)} / {format_time(dur)}")
         self.after(0, _do)
@@ -518,8 +518,8 @@ class BaseTab(ttk.Frame):
 
     def _on_files_changed(self):
         """Override in subclass to react to file list changes."""
-        if not self.files and self.HAS_SPECTRUM and _HAS_PLAYER:
-            self.spectrum.clear()
+        if not self.files and self.HAS_PREVIEW and _HAS_PLAYER:
+            self.waveform.clear()
             self.time_var.set("--:--.-")
             self._loaded_path = None
 

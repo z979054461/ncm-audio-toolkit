@@ -1,4 +1,4 @@
-"""频谱可视化控件：频谱柱 + 可拖动起止手柄 + 播放位置指示。"""
+"""波形可视化控件：时间轴波形包络 + 可拖动起止手柄 + 播放位置指示。"""
 
 import tkinter as tk
 
@@ -6,7 +6,7 @@ from ncm_toolkit import theme as T
 from ncm_toolkit.player import format_time
 
 
-class SpectrumCanvas(tk.Canvas):
+class WaveformCanvas(tk.Canvas):
     PAD_X = 8
     TIME_STRIP = 20
     HANDLE_HIT = 7
@@ -20,7 +20,7 @@ class SpectrumCanvas(tk.Canvas):
         self._on_seek = on_seek
         self._on_handles = on_handles
 
-        self._bars: list[float] = []
+        self._wave: list[float] = []
         self._duration: float = 0.0
         self._start: float = 0.0
         self._end: float = 0.0
@@ -28,7 +28,8 @@ class SpectrumCanvas(tk.Canvas):
         self._has_data = False
 
         self._dragging: str | None = None
-        self._bar_items: list[int] = []
+        self._wave_items: list[int] = []
+        self._center_line: int = 0
         self._handle_start_line: int = 0
         self._handle_end_line: int = 0
         self._handle_start_grip: int = 0
@@ -46,21 +47,21 @@ class SpectrumCanvas(tk.Canvas):
         self.bind("<Motion>", self._on_hover)
         self.bind("<Configure>", self._on_resize)
 
-    def set_spectrum(self, bars, duration: float) -> None:
-        self._bars = list(bars)
+    def set_waveform(self, wave, duration: float) -> None:
+        self._wave = list(wave)
         self._duration = duration
         self._start = 0.0
         self._end = duration
         self._position = 0.0
         self._has_data = True
-        self._draw_bars()
+        self._draw_waveform()
         self._draw_handles()
         self._draw_playhead()
         self._draw_time_ruler()
         self._remove_empty()
 
     def clear(self) -> None:
-        self._bars = []
+        self._wave = []
         self._duration = 0.0
         self._has_data = False
         self.delete("all")
@@ -78,13 +79,13 @@ class SpectrumCanvas(tk.Canvas):
             self._end = self._start + self.MIN_GAP_SEC
         if self._has_data:
             self._update_handles()
-            self._recolor_bars()
+            self._recolor_waveform()
 
     def retheme(self) -> None:
         """主题切换后重绘画布。"""
         self.configure(bg=T.DROP_BG)
         if self._has_data:
-            self._draw_bars()
+            self._draw_waveform()
             self._draw_handles()
             self._draw_playhead()
             self._draw_time_ruler()
@@ -118,7 +119,7 @@ class SpectrumCanvas(tk.Canvas):
     def _draw_empty(self) -> None:
         self._empty_label = self.create_text(
             self._cw() / 2, self._h() / 2,
-            text="选择文件后显示频谱",
+            text="选择文件后显示波形",
             fill=T.FG_DIM, font=(T.FONT, 11),
         )
 
@@ -127,29 +128,37 @@ class SpectrumCanvas(tk.Canvas):
             self.delete(self._empty_label)
             self._empty_label = 0
 
-    def _draw_bars(self) -> None:
-        self.delete(*self._bar_items)
-        self._bar_items = []
-        if not self._bars:
+    def _draw_waveform(self) -> None:
+        self.delete(*self._wave_items)
+        if self._center_line:
+            self.delete(self._center_line)
+        self._wave_items = []
+        self._center_line = 0
+        if not self._wave:
             return
         w = self._cw()
         plot_h = self._plot_h()
-        n = len(self._bars)
-        bar_cw = max(1, (w - 2 * self.PAD_X) / n)
-        for i, val in enumerate(self._bars):
-            x0 = self.PAD_X + i * bar_cw
-            x1 = x0 + bar_cw - 1
-            h = val * (plot_h - 10)
-            y0 = plot_h - h
-            color = T.ACCENT if self._start <= (i / n) * self._duration <= self._end else T.BAR_DIM
-            rid = self.create_rectangle(x0, y0, x1, plot_h, fill=color, outline="")
-            self._bar_items.append(rid)
+        mid = plot_h / 2
+        self._center_line = self.create_line(
+            self.PAD_X, mid, w - self.PAD_X, mid, fill=T.BAR_DIM, width=1)
 
-    def _recolor_bars(self) -> None:
-        if not self._bars or not self._bar_items:
+        n = len(self._wave)
+        col_w = max(1.0, (w - 2 * self.PAD_X) / n)
+        half_max = (plot_h - 12) / 2
+        for i, val in enumerate(self._wave):
+            x0 = self.PAD_X + i * col_w
+            x1 = x0 + max(col_w - 1, 1.0)
+            h = max(1.0, val * half_max)
+            t = (i / n) * self._duration
+            color = T.ACCENT if self._start <= t <= self._end else T.BAR_DIM
+            rid = self.create_rectangle(x0, mid - h, x1, mid + h, fill=color, outline="")
+            self._wave_items.append(rid)
+
+    def _recolor_waveform(self) -> None:
+        if not self._wave or not self._wave_items:
             return
-        n = len(self._bars)
-        for i, rid in enumerate(self._bar_items):
+        n = len(self._wave)
+        for i, rid in enumerate(self._wave_items):
             t = (i / n) * self._duration
             color = T.ACCENT if self._start <= t <= self._end else T.BAR_DIM
             self.itemconfigure(rid, fill=color)
@@ -268,7 +277,7 @@ class SpectrumCanvas(tk.Canvas):
         else:
             self._end = max(t, self._start + self.MIN_GAP_SEC)
         self._update_handles()
-        self._recolor_bars()
+        self._recolor_waveform()
         if self._on_handles:
             self._on_handles(self._start, self._end)
 
@@ -289,7 +298,7 @@ class SpectrumCanvas(tk.Canvas):
             if self._empty_label:
                 self.coords(self._empty_label, self._cw() / 2, self._h() / 2)
             return
-        self._draw_bars()
+        self._draw_waveform()
         self._draw_handles()
         self._draw_playhead()
         self._draw_time_ruler()

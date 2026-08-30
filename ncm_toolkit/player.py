@@ -39,7 +39,7 @@ class AudioPlayer:
         self._ffmpeg = ffmpeg_bin
         self._sr = samplerate
         self._pcm: np.ndarray | None = None
-        self._spectrum: np.ndarray | None = None
+        self._waveform: np.ndarray | None = None
         self._duration: float = 0.0
         self._head: int = 0
         self._stream = None
@@ -66,8 +66,8 @@ class AudioPlayer:
             return self._head / self._sr
 
     @property
-    def spectrum(self) -> np.ndarray | None:
-        return self._spectrum
+    def waveform(self) -> np.ndarray | None:
+        return self._waveform
 
     def load(self, path: Path,
              on_ready=None,
@@ -77,7 +77,7 @@ class AudioPlayer:
         self.stop()
         self._set_state(PlayerState.LOADING)
         self._pcm = None
-        self._spectrum = None
+        self._waveform = None
         self._duration = 0.0
 
         def _worker():
@@ -96,7 +96,7 @@ class AudioPlayer:
             self._pcm = pcm
             self._duration = duration
             self._head = 0
-            self._spectrum = self._compute_spectrum(pcm)
+            self._waveform = self._compute_waveform(pcm)
             self._set_state(PlayerState.READY)
             if on_ready:
                 on_ready(duration)
@@ -158,7 +158,7 @@ class AudioPlayer:
         self.stop()
         self._seq += 1
         self._pcm = None
-        self._spectrum = None
+        self._waveform = None
         self._duration = 0.0
         self._set_state(PlayerState.IDLE)
 
@@ -248,32 +248,23 @@ class AudioPlayer:
         duration = len(pcm) / self._sr
         return pcm, duration
 
-    def _compute_spectrum(self, pcm: np.ndarray, n_bars: int = 300) -> np.ndarray:
-        mono = pcm.mean(axis=1).astype(np.float32)
-        nfft, hop = 2048, 512
-        win = np.hanning(nfft).astype(np.float32)
-        n_frames = max(1, (len(mono) - nfft) // hop + 1)
-        n_samples = min(n_frames, 4000)
-        idxs = np.linspace(0, n_frames - 1, n_samples).astype(int)
-
-        acc = np.zeros(nfft // 2 + 1, dtype=np.float64)
-        for i in idxs:
-            frame = mono[i * hop: i * hop + nfft] * win
-            acc += np.abs(np.fft.rfft(frame))
-        acc /= len(idxs)
-
-        freqs = np.fft.rfftfreq(nfft, 1.0 / self._sr)
-        edges = np.geomspace(40.0, self._sr * 0.5, n_bars + 1)
-        bars = np.empty(n_bars, dtype=np.float32)
-        lo = 1
-        for b in range(n_bars):
-            hi = min(max(int(np.searchsorted(freqs, edges[b + 1])), lo + 1), len(acc) - 1)
-            bars[b] = acc[lo:hi].mean()
-            lo = hi
-
-        db = 20.0 * np.log10(bars + 1e-10)
-        floor = db.max() - 60.0
-        return np.clip((db - floor) / 60.0, 0.0, 1.0).astype(np.float32)
+    def _compute_waveform(self, pcm: np.ndarray, n_cols: int = 800) -> np.ndarray:
+        """时间轴峰值包络：按列取振幅峰值，归一化后开方增强视觉起伏。"""
+        mono = np.abs(pcm.mean(axis=1)).astype(np.float32)
+        n = len(mono)
+        if n == 0:
+            return np.zeros(n_cols, dtype=np.float32)
+        bucket = max(1, n // n_cols)
+        usable = (n // bucket) * bucket
+        peaks = mono[:usable].reshape(-1, bucket).max(axis=1)
+        if len(peaks) < n_cols:
+            peaks = np.pad(peaks, (0, n_cols - len(peaks)))
+        else:
+            peaks = peaks[:n_cols]
+        m = peaks.max()
+        if m > 0:
+            peaks = peaks / m
+        return np.sqrt(peaks).astype(np.float32)
 
     def _callback(self, outdata, frames, time_info, status):
         with self._lock:

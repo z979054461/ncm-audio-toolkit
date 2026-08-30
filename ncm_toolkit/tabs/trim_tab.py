@@ -12,18 +12,18 @@ from ..trim import trim_audio
 class TrimTab(BaseTab):
     TAB_NAME = "音频裁剪"
     ICON = "\u2702"
-    HAS_SPECTRUM = True
+    HAS_PREVIEW = True
     FILE_EXTENSIONS = {".mp3", ".flac", ".wav", ".aac", ".ogg", ".m4a", ".wma", ".opus"}
     FILE_DIALOG_TITLE = "选择音频文件"
     FILE_DIALOG_TYPES = [("Audio files", "*.mp3 *.flac *.wav *.aac *.ogg *.m4a *.wma *.opus"), ("All files", "*.*")]
     HINT_TEMPLATE = "已导入 {n} 个文件，将处理选中文件"
 
     def _build_settings(self):
-        self._range_caption = ttk.Label(self.spectrum_transport, text="裁剪范围:",
+        self._range_caption = ttk.Label(self.transport_frame, text="裁剪范围:",
                                         foreground=T.FG_DIM, font=(T.FONT, 9))
         self._range_caption.pack(side=tk.LEFT, padx=(16, 4))
         self.range_var = tk.StringVar(value="--:-- ~ --:--")
-        self._range_label = ttk.Label(self.spectrum_transport, textvariable=self.range_var,
+        self._range_label = ttk.Label(self.transport_frame, textvariable=self.range_var,
                                       foreground=T.ACCENT, font=("Consolas", 10))
         self._range_label.pack(side=tk.LEFT)
 
@@ -61,7 +61,7 @@ class TrimTab(BaseTab):
 
     def _process_files(self, files: list[Path]):
         ffm_bin = resolve("ffmpeg")
-        start, end = self.spectrum.get_handle_positions()
+        start, end = self.waveform.get_handle_positions()
         f = files[0]
 
         self.log(f"裁剪: {f.name}  [{format_time(start)} -> {format_time(end)}]")
