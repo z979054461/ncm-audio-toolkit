@@ -11,6 +11,7 @@ class WaveformCanvas(tk.Canvas):
     TIME_STRIP = 20
     HANDLE_HIT = 7
     MIN_GAP_SEC = 0.5
+    LIVE_DECAY = 0.78  # 每帧衰减系数：上升快、回落慢
 
     def __init__(self, master, *, height=170,
                  on_seek=None,
@@ -26,6 +27,10 @@ class WaveformCanvas(tk.Canvas):
         self._end: float = 0.0
         self._position: float = 0.0
         self._has_data = False
+
+        self._live = False
+        self._live_items: list[int] = []
+        self._live_display: list[float] = []
 
         self._dragging: str | None = None
         self._wave_items: list[int] = []
@@ -48,6 +53,7 @@ class WaveformCanvas(tk.Canvas):
         self.bind("<Configure>", self._on_resize)
 
     def set_waveform(self, wave, duration: float) -> None:
+        self.exit_live()
         self._wave = list(wave)
         self._duration = duration
         self._start = 0.0
@@ -64,6 +70,9 @@ class WaveformCanvas(tk.Canvas):
         self._wave = []
         self._duration = 0.0
         self._has_data = False
+        self._live = False
+        self._live_items = []
+        self._live_display = []
         self.delete("all")
         self._draw_empty()
 
@@ -89,12 +98,84 @@ class WaveformCanvas(tk.Canvas):
             self._draw_handles()
             self._draw_playhead()
             self._draw_time_ruler()
+            if self._live:
+                for rid in self._wave_items:
+                    self.itemconfigure(rid, state="hidden")
+                if self._center_line:
+                    self.itemconfigure(self._center_line, state="hidden")
+                self._create_live_items(len(self._live_display))
+                self._draw_live_bars()
         else:
             self.delete("all")
             self._draw_empty()
 
     def get_handle_positions(self) -> tuple[float, float]:
         return (self._start, self._end)
+
+    # ── 实时频谱模式 ────────────────────────────────────
+
+    def set_live_bars(self, bars) -> None:
+        """播放中每帧调用：隐藏静态波形，绘制跳动频谱柱。"""
+        if not self._has_data:
+            return
+        n = len(bars)
+        if not self._live:
+            self._live = True
+            self._live_display = [0.0] * n
+            for rid in self._wave_items:
+                self.itemconfigure(rid, state="hidden")
+            if self._center_line:
+                self.itemconfigure(self._center_line, state="hidden")
+            self._create_live_items(n)
+        if len(self._live_display) != n:
+            self._live_display = [0.0] * n
+        for i in range(n):
+            v = float(bars[i])
+            cur = self._live_display[i]
+            self._live_display[i] = v if v >= cur else cur * self.LIVE_DECAY
+        self._draw_live_bars()
+
+    def exit_live(self) -> None:
+        """停止播放后恢复静态波形。"""
+        if not self._live:
+            return
+        self._live = False
+        self.delete(*self._live_items)
+        self._live_items = []
+        self._live_display = []
+        for rid in self._wave_items:
+            self.itemconfigure(rid, state="normal")
+        if self._center_line:
+            self.itemconfigure(self._center_line, state="normal")
+
+    def _create_live_items(self, n: int) -> None:
+        self.delete(*self._live_items)
+        self._live_items = []
+        w = self._cw()
+        plot_h = self._plot_h()
+        slot = (w - 2 * self.PAD_X) / n
+        for i in range(n):
+            x0 = self.PAD_X + i * slot
+            x1 = x0 + max(slot - 2, 1.0)
+            rid = self.create_rectangle(x0, plot_h, x1, plot_h,
+                                        fill=T.ACCENT, outline="")
+            self._live_items.append(rid)
+        # 手柄与播放头保持在频谱柱之上
+        for item_id in (self._handle_start_line, self._handle_end_line,
+                        self._handle_start_grip, self._handle_end_grip,
+                        self._handle_start_label, self._handle_end_label,
+                        self._playhead):
+            if item_id:
+                self.tag_raise(item_id)
+
+    def _draw_live_bars(self) -> None:
+        plot_h = self._plot_h()
+        max_h = plot_h - 8
+        for i, rid in enumerate(self._live_items):
+            h = max(0.0, self._live_display[i] * max_h)
+            coords = self.coords(rid)
+            if len(coords) == 4:
+                self.coords(rid, coords[0], plot_h - h, coords[2], plot_h)
 
     def _cw(self) -> int:
         return max(self.winfo_width(), 100)
@@ -298,7 +379,11 @@ class WaveformCanvas(tk.Canvas):
             if self._empty_label:
                 self.coords(self._empty_label, self._cw() / 2, self._h() / 2)
             return
-        self._draw_waveform()
+        if self._live:
+            self._create_live_items(len(self._live_display))
+            self._draw_live_bars()
+        else:
+            self._draw_waveform()
         self._draw_handles()
         self._draw_playhead()
         self._draw_time_ruler()

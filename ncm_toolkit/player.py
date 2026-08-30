@@ -266,6 +266,31 @@ class AudioPlayer:
             peaks = peaks / m
         return np.sqrt(peaks).astype(np.float32)
 
+    def live_spectrum(self, n_bands: int = 56) -> np.ndarray | None:
+        """播放头附近一帧的频段能量（0~1），用于实时跳动频谱。"""
+        with self._lock:
+            head = self._head
+            pcm = self._pcm
+        nfft = 2048
+        if pcm is None or len(pcm) < nfft:
+            return None
+        start = max(0, min(head, len(pcm) - nfft))
+        mono = pcm[start:start + nfft].mean(axis=1).astype(np.float32)
+        win = np.hanning(nfft).astype(np.float32)
+        # 按满幅正弦的谱峰归一，保持帧间响度可比
+        mag = np.abs(np.fft.rfft(mono * win)) / (nfft / 4)
+        db = 20.0 * np.log10(mag + 1e-10)
+
+        freqs = np.fft.rfftfreq(nfft, 1.0 / self._sr)
+        edges = np.geomspace(40.0, self._sr * 0.5, n_bands + 1)
+        bars = np.empty(n_bands, dtype=np.float64)
+        lo = 1
+        for b in range(n_bands):
+            hi = min(max(int(np.searchsorted(freqs, edges[b + 1])), lo + 1), len(db) - 1)
+            bars[b] = db[lo:hi].max()
+            lo = hi
+        return np.clip((bars + 60.0) / 60.0, 0.0, 1.0).astype(np.float32)
+
     def _callback(self, outdata, frames, time_info, status):
         with self._lock:
             start = self._head

@@ -330,8 +330,14 @@ class BaseTab(ttk.Frame):
             player.seek(position)
 
     def _on_tick(self, position: float):
+        bars = None
+        if self._player and self._player.state == PlayerState.PLAYING:
+            bars = self._player.live_spectrum()
+
         def _do():
             self.waveform.set_position(position)
+            if bars is not None:
+                self.waveform.set_live_bars(bars)
             dur = self._player.duration if self._player else 0
             self.time_var.set(f"{format_time(position)} / {format_time(dur)}")
         self.after(0, _do)
@@ -342,6 +348,7 @@ class BaseTab(ttk.Frame):
                 self.play_btn.configure(text="\u23F8")
             else:
                 self.play_btn.configure(text="\u25B6")
+                self.waveform.exit_live()
             if self._on_playing_change:
                 self._on_playing_change(state == PlayerState.PLAYING)
         self.after(0, _do)
